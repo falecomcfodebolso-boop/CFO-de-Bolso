@@ -28,7 +28,12 @@ Regras:
 - Use somente contas do MESMO banco/custodiante do extrato informado: num extrato do Itaú, nunca uma conta
   marcada "XP/Bradesco"; num extrato do Bradesco/XP, nunca uma conta marcada "Itaú".
 - Compra/venda de título ou fundo ("SECURITY PURCHASE", "BOT", "SOLD"): a contrapartida é a conta do próprio
-  ativo DESSE custodiante.`;
+  ativo DESSE custodiante.
+- Dividendo de ação/fundo ("Cash Dividend", "Dividend Payment", "Dividendo"): a contrapartida é a conta de
+  RECEITA (4.x) ligada àquele ativo especificamente — nunca uma conta de receita genérica de outro ativo.
+- Vencimento final ou resgate de título ("Final Maturity", "Bond Matured", "Redemption", "Called At", "Principal
+  Payment" no valor de face inteiro): a contrapartida é a própria conta do ATIVO (1.x) daquele título — o
+  recebimento zera/baixa o principal, não é receita.`;
 
 // Descrições vindas de extratos de custódia/corretora (parser multi-linha) podem
 // concatenar várias linhas do PDF original e ficar bem mais longas que uma

@@ -25,6 +25,11 @@ const RE_CUPOM =
   /(BOND INTEREST|INTEREST RECEIVED|INTEREST PAYMENT|COUPON|BROK\.TRANS\W+INT\b|RECEBIMENTO DE JUROS|PAGAMENTO DE CUPOM)/i;
 // Compra de título/fundo: a contrapartida precisa ser a conta DAQUELE ativo.
 const RE_COMPRA = /(SECURITY PURCHASE|\bBOT\b|PURCHASED|\bBUY\b|COMPRA DE)/i;
+// Dividendo de ação/fundo: a contrapartida é a conta de receita cadastrada NAQUELE ativo (ativos.conta_receita_code).
+const RE_DIVIDENDO = /(CASH DIVIDEND|DIVIDEND PAYMENT|DIVIDENDO)/i;
+// Vencimento final/resgate de título: a contrapartida é a própria conta do ativo (ativos.conta_code) — zera/baixa
+// o principal, não é receita.
+const RE_VENCIMENTO_FINAL = /(FINAL MATURITY|BOND MATURED|MATURITY PAYMENT|\bMATURED\b|REDEMPTION|CALLED AT)/i;
 const RE_ISIN_CUSIP = /\b([A-Z]{2}[A-Z0-9]{9}\d|[0-9A-Z]{9})\b/g;
 const RE_DATA_CURTA = /(\d{2})[.,/](\d{2})[.,/](\d{2,4})/g;
 const RE_FACE = /\$\s?([\d,]{4,})|\b(\d{1,3}(?:,\d{3})+)(?:\.\d+)?\s+at\b/gi;
@@ -39,6 +44,10 @@ type AtivoPool = {
   valor_face: number | null;
   /** null = papel sem acruo (ex.: marcado a mercado) — o cupom dele É receita. */
   conta_acruo_code: string | null;
+  /** Conta de receita cadastrada para este ativo (ex.: dividendos de uma ação) — null se não aplicável. */
+  conta_receita_code: string | null;
+  /** Conta do próprio ativo (Ativo Circulante/Não Circulante) — usada p.ex. no vencimento/resgate do título. */
+  conta_code: string | null;
   grupo_acruo_nome: string | null;
   custodiante: string | null;
 };
@@ -87,13 +96,11 @@ function grupoDoCustodiante(a: AtivoPool, custodiante: Custodiante) {
 }
 
 /**
- * Identifica o papel citado na descrição de um recebimento de cupom (ISIN/CUSIP; senão por
- * pontuação: vencimento na descrição +3, nome +2, valor de face +1) entre os papéis DO MESMO
- * custodiante do extrato.
+ * Candidatos a "o papel citado nesta descrição", por ISIN/CUSIP (match exato, retorno imediato)
+ * ou por pontuação (vencimento na descrição +3, nome +2, valor de face +1). Pode devolver mais de
+ * um ativo quando há empate — quem chama decide o que fazer com o empate.
  */
-export function identificarCupom(descricao: string, ativos: AtivoPool[]): IdentificacaoCupom {
-  const resultado = (a: AtivoPool): IdentificacaoCupom =>
-    a.conta_acruo_code ? { tipo: "acruo", conta: a.conta_acruo_code } : { tipo: "sem_acruo" };
+function encontrarCandidatos(descricao: string, ativos: AtivoPool[]): AtivoPool[] {
   const desc = normalizar(descricao);
 
   for (const id of desc.match(RE_ISIN_CUSIP) ?? []) {
@@ -103,7 +110,7 @@ export function identificarCupom(descricao: string, ativos: AtivoPool[]): Identi
         .map((s) => s.trim().toUpperCase())
         .some((i) => i === id || i.slice(2, 11) === id)
     );
-    if (a) return resultado(a);
+    if (a) return [a];
   }
 
   const datas = new Set<string>();
@@ -137,9 +144,22 @@ export function identificarCupom(descricao: string, ativos: AtivoPool[]): Identi
       escolhidos.push(a);
     }
   }
-  if (melhor > 0) {
-    const desfechos = new Set(escolhidos.map((a) => a.conta_acruo_code ?? "SEM_ACRUO"));
-    if (desfechos.size === 1) return resultado(escolhidos[0]);
+  return melhor > 0 ? escolhidos : [];
+}
+
+/**
+ * Identifica o papel citado na descrição de um recebimento de cupom entre os papéis DO MESMO
+ * custodiante do extrato.
+ */
+export function identificarCupom(descricao: string, ativos: AtivoPool[]): IdentificacaoCupom {
+  const resultado = (a: AtivoPool): IdentificacaoCupom =>
+    a.conta_acruo_code ? { tipo: "acruo", conta: a.conta_acruo_code } : { tipo: "sem_acruo" };
+  const candidatos = encontrarCandidatos(descricao, ativos);
+  if (candidatos.length > 0) {
+    // Cupom: o que importa é a CONTA de destino, não qual ativo exatamente — um empate entre
+    // candidatos que caem na mesma conta de acruo ainda resolve com segurança.
+    const desfechos = new Set(candidatos.map((a) => a.conta_acruo_code ?? "SEM_ACRUO"));
+    if (desfechos.size === 1) return resultado(candidatos[0]);
   }
   // Papel não identificado, mas o custodiante só tem um grupo de acruo (ex.: XP/Bradesco → 1.1.2.006)
   const pools = new Set(ativos.map((a) => a.conta_acruo_code).filter((c): c is string => !!c));
@@ -147,18 +167,41 @@ export function identificarCupom(descricao: string, ativos: AtivoPool[]): Identi
   return { tipo: "desconhecido" };
 }
 
+/**
+ * Identifica, com segurança, UM ÚNICO ativo citado na descrição — usado quando a conta de destino
+ * depende do ativo específico (dividendo → receita dele; vencimento → principal dele), então,
+ * diferente do cupom, um empate entre mais de um candidato não pode ser resolvido: melhor deixar
+ * sem sugestão (classificação manual, ou a IA tenta) do que arriscar a conta errada.
+ */
+function identificarAtivoUnico(descricao: string, ativos: AtivoPool[]): AtivoPool | null {
+  const candidatos = encontrarCandidatos(descricao, ativos);
+  return candidatos.length === 1 ? candidatos[0] : null;
+}
+
+export function ehDividendo(t: { descricao: string; valor: number }): boolean {
+  return t.valor > 0 && RE_DIVIDENDO.test(t.descricao);
+}
+
+export function ehVencimentoFinal(t: { descricao: string; valor: number }): boolean {
+  return t.valor > 0 && RE_VENCIMENTO_FINAL.test(t.descricao);
+}
+
 async function carregarContexto(supabase: SupabaseClient, orgId: string, contaBancariaCode: string) {
   const [{ data: banco }, { data: ativosData }] = await Promise.all([
     supabase.from("plano_de_contas").select("name").eq("org_id", orgId).eq("code", contaBancariaCode).maybeSingle(),
     supabase
       .from("ativos")
-      .select("nome, isin, data_vencimento, valor_face, conta_acruo_code, grupo_acruo_nome, custodiante")
+      .select("nome, isin, data_vencimento, valor_face, conta_acruo_code, conta_receita_code, conta_code, grupo_acruo_nome, custodiante")
       .eq("org_id", orgId),
   ]);
   const nomeBanco = (banco?.name as string | undefined) ?? contaBancariaCode;
   const custodiante = custodianteDaConta(nomeBanco);
   const ativos = ((ativosData ?? []) as AtivoPool[])
-    .map((a) => ({ ...a, conta_acruo_code: a.conta_acruo_code ? a.conta_acruo_code.split(",")[0].trim() : null }))
+    .map((a) => ({
+      ...a,
+      conta_acruo_code: a.conta_acruo_code ? a.conta_acruo_code.split(",")[0].trim() : null,
+      conta_receita_code: a.conta_receita_code ? a.conta_receita_code.split(",")[0].trim() : null,
+    }))
     .filter((a) => grupoDoCustodiante(a, custodiante));
   return { nomeBanco, custodiante, ativos };
 }
@@ -173,18 +216,35 @@ export async function classificarTransacoes(
   const { nomeBanco, custodiante, ativos } = await carregarContexto(supabase, orgId, contaBancariaCode);
   const porCodigo = new Map(contas.map((c) => [c.code, c]));
 
-  // 1) Regra fixa de cupom
+  // 1) Regras fixas (sem IA): cupom, dividendo e vencimento/resgate de título.
   const fixas = new Map<number, SugestaoClassificacao | null>();
   const cupomSemPapel = new Set<number>(); // cupom de papel não identificado: IA pode sugerir, mas nunca receita
   transacoes.forEach((t, index) => {
-    if (!ehRecebimentoDeCupom(t)) return;
-    const id = identificarCupom(t.descricao, ativos);
-    if (id.tipo === "acruo") {
-      fixas.set(index, porCodigo.has(id.conta) ? { index, conta_code: id.conta, confianca: "alta" } : null);
-    } else if (id.tipo === "desconhecido") {
-      cupomSemPapel.add(index);
+    if (ehRecebimentoDeCupom(t)) {
+      const id = identificarCupom(t.descricao, ativos);
+      if (id.tipo === "acruo") {
+        fixas.set(index, porCodigo.has(id.conta) ? { index, conta_code: id.conta, confianca: "alta" } : null);
+      } else if (id.tipo === "desconhecido") {
+        cupomSemPapel.add(index);
+      }
+      // "sem_acruo": papel marcado a mercado — segue para a IA normalmente (receita é o correto)
+      return;
     }
-    // "sem_acruo": papel marcado a mercado — segue para a IA normalmente (receita é o correto)
+    if (ehDividendo(t)) {
+      const ativo = identificarAtivoUnico(t.descricao, ativos);
+      if (ativo?.conta_receita_code && porCodigo.has(ativo.conta_receita_code)) {
+        fixas.set(index, { index, conta_code: ativo.conta_receita_code, confianca: "alta" });
+      }
+      // Ativo não identificado com segurança, ou sem conta_receita_code cadastrada: segue pra IA.
+      return;
+    }
+    if (ehVencimentoFinal(t)) {
+      const ativo = identificarAtivoUnico(t.descricao, ativos);
+      if (ativo?.conta_code && porCodigo.has(ativo.conta_code)) {
+        fixas.set(index, { index, conta_code: ativo.conta_code, confianca: "alta" });
+      }
+      return;
+    }
   });
 
   // 2) IA para o que sobrou
