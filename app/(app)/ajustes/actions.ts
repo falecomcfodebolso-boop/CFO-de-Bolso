@@ -142,7 +142,24 @@ export async function registrarAjusteAction(_prev: ActionState, formData: FormDa
 
   const diferenca = Math.round((valorBanco - saldoAtual) * 100) / 100;
 
-  const { error } = await supabase.from("ajustes_acruo").insert({
+  // Mesmo grupo + mesma data-base já registrado antes (ex.: clicou em "Registrar" duas vezes, ou
+  // está corrigindo uma apuração que já existia): atualiza a pendente existente em vez de empilhar
+  // outra linha; se aquele período já tem lançamento gerado, não mexe em nada — avisa e para aqui.
+  const { data: existente, error: existenteError } = await supabase
+    .from("ajustes_acruo")
+    .select("id, lancamento_id")
+    .eq("org_id", currentOrgId)
+    .eq("nome_grupo", nomeGrupo)
+    .eq("data_base", dataBase)
+    .maybeSingle();
+  if (existenteError) return { error: existenteError.message };
+  if (existente?.lancamento_id) {
+    return {
+      error: `Esse grupo já tem um lançamento gerado para ${dataBase} — veja em Ajustes em vez de registrar de novo.`,
+    };
+  }
+
+  const payload = {
     org_id: currentOrgId,
     ativo_id: null,
     conta_acruo_code: contaAcruoCode,
@@ -156,8 +173,11 @@ export async function registrarAjusteAction(_prev: ActionState, formData: FormDa
     diferenca,
     fonte,
     observacoes,
-    lancamento_id: null,
-  });
+  };
+
+  const { error } = existente
+    ? await supabase.from("ajustes_acruo").update(payload).eq("id", existente.id)
+    : await supabase.from("ajustes_acruo").insert({ ...payload, lancamento_id: null });
   if (error) return { error: error.message };
 
   revalidarTelasContabeis();
@@ -193,6 +213,26 @@ export async function lancarAjusteAction(_prev: ActionState, formData: FormData)
   if (fetchError) return { error: fetchError.message };
   if (!ajuste) return { error: "Apuração não encontrada." };
   if (ajuste.lancamento_id) return { error: "Essa apuração já tem um lançamento gerado." };
+
+  // Defesa extra contra duplicata: mesmo que duas propostas pendentes do mesmo grupo/data-base
+  // tenham escapado (uma delas vindo de antes desse índice existir), nunca gera um SEGUNDO
+  // lançamento pro mesmo período — melhor parar e pedir pra excluir a duplicata antes.
+  const { data: outraJaLancada, error: outraError } = await supabase
+    .from("ajustes_acruo")
+    .select("id")
+    .eq("org_id", currentOrgId)
+    .eq("nome_grupo", ajuste.nome_grupo)
+    .eq("data_base", ajuste.data_base)
+    .not("lancamento_id", "is", null)
+    .neq("id", id)
+    .maybeSingle();
+  if (outraError) return { error: outraError.message };
+  if (outraJaLancada) {
+    return {
+      error:
+        "Já existe outro lançamento gerado para esse mesmo grupo e data-base — isto parece uma apuração duplicada. Exclua esta antes de lançar.",
+    };
+  }
 
   const saldos = await getSaldosPorContaAteData(supabase, currentOrgId, ajuste.data_base);
   const saldoAtual = somarSaldo(saldos, ajuste.conta_acruo_code);

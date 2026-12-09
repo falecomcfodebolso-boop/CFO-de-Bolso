@@ -60,10 +60,12 @@ export function UploadForm({
   const [criandoAtivosPending, startCriarAtivos] = useTransition();
 
   const [registradasAcruo, setRegistradasAcruo] = useState<number | null>(null);
+  const [jaLancadasAcruo, setJaLancadasAcruo] = useState<number | null>(null);
   const [erroAcruo, setErroAcruo] = useState<string | null>(null);
   const [registrandoAcruoPending, startRegistrarAcruo] = useTransition();
 
   const [registradasMercado, setRegistradasMercado] = useState<number | null>(null);
+  const [jaLancadasMercado, setJaLancadasMercado] = useState<number | null>(null);
   const [erroMercado, setErroMercado] = useState<string | null>(null);
   const [registrandoMercadoPending, startRegistrarMercado] = useTransition();
 
@@ -135,6 +137,7 @@ export function UploadForm({
         return;
       }
       setRegistradasAcruo(resultado.registradas ?? 0);
+      setJaLancadasAcruo(resultado.jaLancadas ?? null);
       setLinhasAcruo(null);
     });
   }
@@ -154,6 +157,7 @@ export function UploadForm({
         return;
       }
       setRegistradasMercado(resultado.registradas ?? 0);
+      setJaLancadasMercado(resultado.jaLancadas ?? null);
       setLinhasMercado(null);
     });
   }
@@ -488,6 +492,12 @@ export function UploadForm({
           <Link href="/ajustes" className="underline font-medium">
             Ver Ajustes
           </Link>
+          {!!jaLancadasAcruo && (
+            <p className="mt-1 text-xs text-emerald-700">
+              {jaLancadasAcruo} {jaLancadasAcruo === 1 ? "grupo já tinha" : "grupos já tinham"} um lançamento gerado
+              para esse mesmo período — não foram duplicados.
+            </p>
+          )}
         </div>
       )}
 
@@ -618,6 +628,12 @@ export function UploadForm({
           <Link href="/ajustes" className="underline font-medium">
             Ver Ajustes
           </Link>
+          {!!jaLancadasMercado && (
+            <p className="mt-1 text-xs text-emerald-700">
+              {jaLancadasMercado} {jaLancadasMercado === 1 ? "fundo já tinha" : "fundos já tinham"} um lançamento
+              gerado para esse mesmo período — não foram duplicados.
+            </p>
+          )}
         </div>
       )}
 

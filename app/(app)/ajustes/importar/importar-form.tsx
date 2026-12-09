@@ -33,10 +33,12 @@ export function ImportarApuracaoForm() {
 
   const [erroConfirmar, setErroConfirmar] = useState<string | null>(null);
   const [registradas, setRegistradas] = useState<number | null>(null);
+  const [jaLancadas, setJaLancadas] = useState<number | null>(null);
   const [confirmarPending, startConfirmar] = useTransition();
 
   const [erroConfirmarMercado, setErroConfirmarMercado] = useState<string | null>(null);
   const [registradasMercado, setRegistradasMercado] = useState<number | null>(null);
+  const [jaLancadasMercado, setJaLancadasMercado] = useState<number | null>(null);
   const [confirmarMercadoPending, startConfirmarMercado] = useTransition();
 
   if (parseState?.propostas && linhas === null && registradas === null) {
@@ -73,6 +75,7 @@ export function ImportarApuracaoForm() {
         return;
       }
       setRegistradas(resultado.registradas ?? 0);
+      setJaLancadas(resultado.jaLancadas ?? null);
       setLinhas(null);
     });
   }
@@ -92,6 +95,7 @@ export function ImportarApuracaoForm() {
         return;
       }
       setRegistradasMercado(resultado.registradas ?? 0);
+      setJaLancadasMercado(resultado.jaLancadas ?? null);
       setLinhasMercado(null);
     });
   }
@@ -144,6 +148,12 @@ export function ImportarApuracaoForm() {
               Ver Ajustes
             </Link>
           ))}
+          {!!jaLancadas && (
+            <p className="mt-1 text-xs text-emerald-700">
+              {jaLancadas} {jaLancadas === 1 ? "grupo já tinha" : "grupos já tinham"} um lançamento gerado para esse
+              mesmo período — não foram duplicados.
+            </p>
+          )}
         </div>
       )}
 
@@ -156,6 +166,12 @@ export function ImportarApuracaoForm() {
               Ver Ajustes
             </Link>
           ))}
+          {!!jaLancadasMercado && (
+            <p className="mt-1 text-xs text-emerald-700">
+              {jaLancadasMercado} {jaLancadasMercado === 1 ? "fundo já tinha" : "fundos já tinham"} um lançamento
+              gerado para esse mesmo período — não foram duplicados.
+            </p>
+          )}
         </div>
       )}
 

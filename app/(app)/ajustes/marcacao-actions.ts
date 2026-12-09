@@ -60,7 +60,23 @@ export async function registrarMarcacaoAction(
   const saldoContabilAntes = Number(saldos.find((s) => s.conta_code === ativo.conta_code)?.saldo ?? 0);
   const diferenca = Math.round((valorMercado - saldoContabilAntes) * 100) / 100;
 
-  const { error } = await supabase.from("ajustes_marcacao_mercado").insert({
+  // Mesmo ativo + mesma data-base já registrado antes: atualiza a pendente existente em vez de
+  // empilhar outra linha; se já tem lançamento gerado pra esse período, para e avisa.
+  const { data: existente, error: existenteError } = await supabase
+    .from("ajustes_marcacao_mercado")
+    .select("id, lancamento_id")
+    .eq("org_id", currentOrgId)
+    .eq("ativo_id", ativo.id)
+    .eq("data_base", dataBase)
+    .maybeSingle();
+  if (existenteError) return { error: existenteError.message };
+  if (existente?.lancamento_id) {
+    return {
+      error: `Esse ativo já tem um lançamento gerado para ${dataBase} — veja em Ajustes em vez de registrar de novo.`,
+    };
+  }
+
+  const payload = {
     org_id: currentOrgId,
     ativo_id: ativo.id,
     conta_ativo_code: ativo.conta_code,
@@ -72,8 +88,11 @@ export async function registrarMarcacaoAction(
     diferenca,
     fonte,
     observacoes,
-    lancamento_id: null,
-  });
+  };
+
+  const { error } = existente
+    ? await supabase.from("ajustes_marcacao_mercado").update(payload).eq("id", existente.id)
+    : await supabase.from("ajustes_marcacao_mercado").insert({ ...payload, lancamento_id: null });
   if (error) return { error: error.message };
 
   revalidarTelasContabeis();
@@ -109,6 +128,24 @@ export async function lancarMarcacaoAction(
   if (fetchError) return { error: fetchError.message };
   if (!apuracao) return { error: "Apuração não encontrada." };
   if (apuracao.lancamento_id) return { error: "Essa apuração já tem um lançamento gerado." };
+
+  // Defesa extra contra duplicata — ver o mesmo bloco em lancarAjusteAction (ajustes/actions.ts).
+  const { data: outraJaLancada, error: outraError } = await supabase
+    .from("ajustes_marcacao_mercado")
+    .select("id")
+    .eq("org_id", currentOrgId)
+    .eq("ativo_id", apuracao.ativo_id)
+    .eq("data_base", apuracao.data_base)
+    .not("lancamento_id", "is", null)
+    .neq("id", id)
+    .maybeSingle();
+  if (outraError) return { error: outraError.message };
+  if (outraJaLancada) {
+    return {
+      error:
+        "Já existe outro lançamento gerado para esse mesmo ativo e data-base — isto parece uma apuração duplicada. Exclua esta antes de lançar.",
+    };
+  }
 
   const saldos = await getSaldosPorContaAteData(supabase, currentOrgId, apuracao.data_base);
   const saldoAtual = Number(saldos.find((s) => s.conta_code === apuracao.conta_ativo_code)?.saldo ?? 0);
