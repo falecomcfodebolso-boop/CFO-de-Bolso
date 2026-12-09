@@ -91,6 +91,17 @@ function normalizarNomeAtivoAcruo(s: string): string {
 }
 
 /**
+ * Remove um sufixo final "(Custodiante)" usado no cadastro s\u00f3 para desambiguar a mesma posi\u00e7\u00e3o
+ * entre dois custodiantes (ex.: "Embraer 5.98 11.02.35 (Ita\u00fa)", "iShares CSPX (XP/Bradesco)").
+ * Esse sufixo nunca aparece no texto do extrato, ent\u00e3o deix\u00e1-lo entrar na compara\u00e7\u00e3o de nome
+ * quebra o `includes()` abaixo e faz a linha cair silenciosamente em "n\u00e3o reconhecidas" \u2014 foi
+ * o que aconteceu com o Embraer em nov/2026 (ver migra\u00e7\u00e3o/ajuste retroativo correspondente).
+ */
+function removerSufixoCustodiante(nome: string): string {
+  return nome.replace(/\s*\([^)]*\)\s*$/, "").trim();
+}
+
+/**
  * Fallback quando o extrato não traz ISIN (ex.: discount notes, alguns floaters) — casa pelo
  * nome (normalizado, ver acima). Quando mais de um Ativo cadastrado bate como substring do nome
  * do extrato (ex.: "CLN HSBC" e "HSBC" cadastrados separadamente, e o extrato traz "CLN HSBC
@@ -106,11 +117,13 @@ function encontrarPorNome(
   const nomeEntrada = normalizarNomeAtivoAcruo(entrada.nome);
   const candidatos = ativos
     .filter((a) => (formato === "pershing" ? a.grupo_acruo_nome === "XP/Bradesco" : a.grupo_acruo_nome !== "XP/Bradesco"))
-    .filter((a) => nomeEntrada.includes(normalizarNomeAtivoAcruo(a.nome)));
+    .filter((a) => nomeEntrada.includes(normalizarNomeAtivoAcruo(removerSufixoCustodiante(a.nome))));
   if (candidatos.length === 0) return null;
   if (candidatos.length === 1) return candidatos[0];
-  const maiorTamanho = Math.max(...candidatos.map((a) => normalizarNomeAtivoAcruo(a.nome).length));
-  const maisEspecificos = candidatos.filter((a) => normalizarNomeAtivoAcruo(a.nome).length === maiorTamanho);
+  const maiorTamanho = Math.max(...candidatos.map((a) => normalizarNomeAtivoAcruo(removerSufixoCustodiante(a.nome)).length));
+  const maisEspecificos = candidatos.filter(
+    (a) => normalizarNomeAtivoAcruo(removerSufixoCustodiante(a.nome)).length === maiorTamanho
+  );
   return maisEspecificos.length === 1 ? maisEspecificos[0] : null;
 }
 
