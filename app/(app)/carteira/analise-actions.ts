@@ -109,7 +109,7 @@ export async function gerarAnaliseCarteiraAction(
           "anthropic-version": "2023-06-01",
         },
         body: JSON.stringify({
-          model: "claude-sonnet-4-5",
+          model: "claude-sonnet-5-5",
           max_tokens: 2048,
           system: `${SYSTEM_PROMPT}\n\n--- DADOS DA CARTEIRA ---\n${contexto}`,
           messages: [{ role: "user", content: "Gere a análise de risco e as recomendações." }],
