@@ -115,7 +115,7 @@ export default async function CarteiraPage({
             {posicoesPorCustodiante.length > 0
               ? `Posições conferidas com o extrato: ${posicoesPorCustodiante
                   .map(([c, d]) => `${c} em ${fmtDate(d)}`)
-                  .join(" · ")}`
+                  .join(" · ")} — atualizado sozinho ao importar o extrato em Importar, sem precisar reenviar aqui.`
               : "Posições ainda não conferidas com o extrato do custodiante."}
           </p>
         </div>
@@ -123,6 +123,7 @@ export default async function CarteiraPage({
           <div className="shrink-0 flex items-center gap-2">
             <Link
               href="/carteira/posicoes"
+              title="Só precisa disso se tiver um extrato de posições que ainda não foi enviado em Importar"
               className="inline-flex items-center gap-1.5 text-sm border border-emerald-300 text-emerald-700 rounded-md px-3 py-2 hover:bg-emerald-50"
             >
               <RefreshCw className="h-4 w-4" />
@@ -137,6 +138,7 @@ export default async function CarteiraPage({
             </Link>
             <Link
               href="/carteira/importar"
+              title="Só precisa disso se o ativo novo não apareceu pra revisão ao importar o extrato em Importar"
               className="inline-flex items-center gap-1.5 text-sm bg-slate-900 text-white rounded-md px-3 py-2 hover:bg-slate-800"
             >
               <Upload className="h-4 w-4" />

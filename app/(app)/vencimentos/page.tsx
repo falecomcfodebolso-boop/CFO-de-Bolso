@@ -107,13 +107,16 @@ export default async function VencimentosPage({
         <p className="text-xs mt-1 text-slate-500">
           Valor = saldo contábil em {fmtDate(dataRef)}.{" "}
           {ultimaPosicao
-            ? `Mercado e próximo cupom conforme o extrato do custodiante (posição mais recente: ${fmtDate(ultimaPosicao)}).`
+            ? `Mercado e próximo cupom conforme o extrato do custodiante (posição mais recente: ${fmtDate(
+                ultimaPosicao
+              )}) — atualizado sozinho ao importar o extrato em Importar, sem precisar reenviar aqui.`
             : "Posições ainda não conferidas com o extrato do custodiante."}
         </p>
       </div>
       {canWrite(currentMembership.role) && (
         <Link
           href="/carteira/posicoes"
+          title="Só precisa disso se tiver um extrato de posições que ainda não foi enviado em Importar"
           className="shrink-0 inline-flex items-center gap-1.5 text-sm border border-emerald-300 text-emerald-700 rounded-md px-3 py-2 hover:bg-emerald-50"
         >
           <RefreshCw className="h-4 w-4" />
