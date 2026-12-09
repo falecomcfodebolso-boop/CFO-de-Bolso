@@ -209,7 +209,6 @@ export default async function AjustesPage({
             const itensNaoReportados = g.itens.filter((i) => i.acruo_nao_reportado_banco);
             const temNaoReportados = itensNaoReportados.length > 0;
             const subtotalNaoReportado = itensNaoReportados.reduce((acc, i) => acc + (i.valorCalc ?? 0), 0);
-            const subtotalComparavel = subtotal - subtotalNaoReportado;
             const saldoContabilAtual = somarSaldo(saldos, g.contaAcruo);
             // Prioriza a apuração registrada exatamente na data de referência escolhida; na
             // falta dela, usa a mais recente registrada em ou antes dessa data (ajustes já vêm
@@ -217,14 +216,12 @@ export default async function AjustesPage({
             const ajustesGrupo = ajustes.filter((a) => a.nome_grupo === nomeGrupo);
             const ultimoAjuste =
               ajustesGrupo.find((a) => a.data_base === dataRef) ?? ajustesGrupo.find((a) => a.data_base <= dataRef) ?? null;
-            // Compara o total calculado "comparável" (confirmados + pending, excluindo os papéis
-            // marcados como não reportados pelo banco) contra o valor informado pelo
-            // banco/custodiante — as posições "pending receipt" entram na conta com a estimativa
-            // interna 30/360, já que ainda não têm valor próprio reportado pelo custodiante.
+            // Compara o total calculado (confirmados + pending + não reportados pelo banco) contra
+            // o valor informado pelo banco/custodiante — as posições "pending receipt" entram na
+            // conta com a estimativa interna 30/360, já que ainda não têm valor próprio reportado
+            // pelo custodiante.
             const diferencaCalcBanco =
-              ultimoAjuste != null
-                ? Math.round((subtotalComparavel - ultimoAjuste.valor_reportado_banco) * 100) / 100
-                : null;
+              ultimoAjuste != null ? Math.round((subtotal - ultimoAjuste.valor_reportado_banco) * 100) / 100 : null;
             const bate = diferencaCalcBanco != null && Math.abs(diferencaCalcBanco) < 0.01;
             return (
               <div key={nomeGrupo} className="rounded-lg border border-slate-200 overflow-x-auto">
@@ -245,11 +242,6 @@ export default async function AjustesPage({
                     {temPendentes && (
                       <div className="text-[11px] text-slate-400">
                         {fmtMoney(subtotalConfirmado - subtotalNaoReportado)} confirmados + {fmtMoney(subtotalPendente)} pending
-                      </div>
-                    )}
-                    {temNaoReportados && (
-                      <div className="text-[11px] text-slate-400">
-                        todos os papéis: {fmtMoney(subtotal)}
                       </div>
                     )}
                   </div>
@@ -283,22 +275,19 @@ export default async function AjustesPage({
                     <div className="col-span-2 sm:col-span-4 flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-2 py-1.5 mt-0.5">
                       <span>
                         {itensNaoReportados.length} papel(éis) marcado(s) em vermelho abaixo como não reportado(s)
-                        pelo banco neste fechamento — estimativa 30/360 de {fmtMoney(subtotalNaoReportado)}, fora
-                        da conta &ldquo;comparável&rdquo; e da diferença acima (ver nota abaixo).
+                        pelo banco neste fechamento — estimativa 30/360 de {fmtMoney(subtotalNaoReportado)}, já
+                        incluída no total calculado e na diferença acima.
                       </span>
                     </div>
                   )}
                 </div>
                 {temNaoReportados && (
                   <div className="px-3 py-2 border-b border-red-200 bg-red-50 text-xs text-red-700">
-                    &ldquo;Calculado (interno, comparável)&rdquo; e &ldquo;todos os papéis&rdquo; aparecem separados porque
-                    os papéis destacados em vermelho na tabela abaixo (hoje: notas fixed-to-floating ainda no
-                    período de taxa fixa) têm acruo interno estimado pela taxa de cupom cadastrada, mas o
-                    banco/custodiante não reporta juros acruado pra eles no extrato enquanto não chegam na data de
-                    reset pra taxa flutuante. Incluí-los na comparação contra &ldquo;Informado pelo banco&rdquo;
-                    infla a diferença por um motivo que não é erro de lançamento — por isso a diferença acima usa
-                    só o valor &ldquo;comparável&rdquo;, e o valor &ldquo;todos os papéis&rdquo; fica só como
-                    referência do acruo total estimado.
+                    Os papéis destacados em vermelho na tabela abaixo (hoje: notas fixed-to-floating) têm acruo
+                    interno estimado pela taxa de cupom cadastrada, mas o banco/custodiante não reporta juros
+                    acruado pra eles no extrato. Essa estimativa entra no &ldquo;Calculado (interno)&rdquo; e na
+                    &ldquo;Diferença (calculado vs. banco)&rdquo; acima — se o banco não tiver reportado nenhum
+                    valor pra eles ainda, isso pode aparecer como diferença, mesmo sem ser um erro de lançamento.
                   </div>
                 )}
                 <table className="w-full text-sm">
