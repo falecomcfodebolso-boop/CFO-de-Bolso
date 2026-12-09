@@ -2,6 +2,8 @@
 
 import { requireOrgContext, canWrite } from "@/lib/org";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { buscarUltimaSofr, SofrError } from "@/lib/accounting/sofr";
 
 export type ActionState = { error?: string } | null;
 
@@ -92,4 +94,51 @@ export async function updateAtivoDetalhesAction(formData: FormData) {
   await supabase.from("ativos").update(updates).eq("org_id", currentOrgId).eq("id", id);
 
   revalidatePath("/carteira");
+}
+
+/**
+ * Atalho do formulário de data de referência em Carteira ("Atualizar"): além de trocar a data
+ * exibida, busca a última SOFR publicada (NY Fed) e atualiza `taxa_referencia_atual` de todo
+ * título de taxa flutuante referenciado em SOFR (ex.: CLN Glencore, CLN JP Morgan) — sem isso,
+ * esse campo nunca tinha um jeito de ser atualizado a não ser editando direto no banco.
+ *
+ * Nunca falha a navegação por causa da SOFR: se a busca ou a gravação der qualquer problema, a
+ * página troca de data normalmente e mostra um aviso explicando o que não funcionou, em vez de
+ * travar a tela inteira por causa de uma fonte externa fora do ar.
+ */
+export async function atualizarComSofrAction(formData: FormData) {
+  const { supabase, currentOrgId, currentMembership } = await requireOrgContext();
+  const dataParam = String(formData.get("data") || "").trim();
+  const destino = dataParam ? `/carteira?data=${dataParam}` : "/carteira";
+  const sep = dataParam ? "&" : "?";
+
+  if (!canWrite(currentMembership.role)) {
+    redirect(destino);
+  }
+
+  let query: string;
+  try {
+    const { taxa, dataEfetiva } = await buscarUltimaSofr();
+    const { data: atualizados, error } = await supabase
+      .from("ativos")
+      .update({ taxa_referencia_atual: taxa })
+      .eq("org_id", currentOrgId)
+      .eq("tipo_taxa", "flutuante")
+      .eq("indice_referencia", "SOFR")
+      .select("id");
+
+    if (error) {
+      query = `sofr=erro&sofrMsg=${encodeURIComponent(error.message)}`;
+    } else {
+      const qtd = atualizados?.length ?? 0;
+      query = `sofr=ok&sofrTaxa=${taxa}&sofrData=${dataEfetiva}&sofrQtd=${qtd}`;
+      revalidatePath("/ajustes");
+      revalidatePath("/previsao-caixa");
+    }
+  } catch (e) {
+    const msg = e instanceof SofrError ? e.message : "Falha ao buscar a taxa SOFR.";
+    query = `sofr=erro&sofrMsg=${encodeURIComponent(msg)}`;
+  }
+
+  redirect(`${destino}${sep}${query}`);
 }

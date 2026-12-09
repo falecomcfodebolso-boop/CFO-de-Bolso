@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Upload, RefreshCw } from "lucide-react";
 import { requireOrgContext, canWrite } from "@/lib/org";
 import { NovoAtivoForm } from "./novo-ativo-form";
-import { updateAtivoDetalhesAction } from "./actions";
+import { updateAtivoDetalhesAction, atualizarComSofrAction } from "./actions";
 import { AnaliseCarteira } from "./analise-carteira";
 import { fmtMoney, fmtDate } from "@/lib/format";
 import {
@@ -29,13 +29,13 @@ import { getIntervaloDeLancamentos, resolverDataReferencia } from "@/lib/account
 export default async function CarteiraPage({
   searchParams,
 }: {
-  searchParams: Promise<{ data?: string }>;
+  searchParams: Promise<{ data?: string; sofr?: string; sofrTaxa?: string; sofrData?: string; sofrQtd?: string; sofrMsg?: string }>;
 }) {
   const { supabase, currentOrgId, currentMembership } = await requireOrgContext();
   const currency = currentMembership.organizations?.base_currency ?? "USD";
   const podeEscrever = canWrite(currentMembership.role);
   const hoje = new Date().toISOString().slice(0, 10);
-  const { data: dataParam } = await searchParams;
+  const { data: dataParam, sofr, sofrTaxa, sofrData, sofrQtd, sofrMsg } = await searchParams;
   const dataEscolhida = dataParam || hoje;
 
   const [{ data: ativosData, error }, intervalo, { data: analisesData }] = await Promise.all([
@@ -148,7 +148,7 @@ export default async function CarteiraPage({
         )}
       </div>
 
-      <form method="get" className="flex flex-wrap items-end gap-3 bg-white border border-slate-200 rounded-xl p-4">
+      <form action={atualizarComSofrAction} className="flex flex-wrap items-end gap-3 bg-white border border-slate-200 rounded-xl p-4">
         <div>
           <label className="block text-xs text-slate-500 mb-1">Data de referência</label>
           <input type="date" name="data" defaultValue={dataRef} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm" />
@@ -158,9 +158,24 @@ export default async function CarteiraPage({
         </button>
         <span className="text-xs text-slate-400">
           Todos os saldos e índices desta tela refletem a posição contábil em{" "}
-          {new Date(`${dataRef}T00:00:00Z`).toLocaleDateString("pt-BR")}.
+          {new Date(`${dataRef}T00:00:00Z`).toLocaleDateString("pt-BR")}. &ldquo;Atualizar&rdquo; também busca a
+          última taxa SOFR publicada (NY Fed) para os títulos de taxa flutuante.
         </span>
       </form>
+
+      {sofr === "ok" && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-sm px-4 py-3">
+          Taxa SOFR atualizada: {sofrTaxa ? (Number(sofrTaxa) * 100).toFixed(2) : "?"}% (referência{" "}
+          {sofrData ? fmtDate(sofrData) : "—"}, fonte: NY Fed) — aplicada a {sofrQtd ?? 0}{" "}
+          {sofrQtd === "1" ? "título" : "títulos"} de taxa flutuante (SOFR).
+        </div>
+      )}
+      {sofr === "erro" && (
+        <div className="rounded-lg border border-red-200 bg-red-50 text-red-800 text-sm px-4 py-3">
+          Não consegui atualizar a taxa SOFR agora: {sofrMsg || "erro desconhecido"}. A
+          data de referência foi trocada normalmente — a taxa SOFR continua com o último valor salvo.
+        </div>
+      )}
 
       {dataAjustada && dataOriginal && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-sm px-4 py-3">
