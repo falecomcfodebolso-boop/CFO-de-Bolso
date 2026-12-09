@@ -241,7 +241,7 @@ export default async function AjustesPage({
                   </div>
                   <div>
                     <div className="text-[11px] uppercase text-slate-400">Calculado (interno, comparável)</div>
-                    <div className="text-sm font-medium text-slate-700">{fmtMoney(subtotalComparavel)}</div>
+                    <div className="text-sm font-medium text-slate-700">{fmtMoney(subtotal)}</div>
                     {temPendentes && (
                       <div className="text-[11px] text-slate-400">
                         {fmtMoney(subtotalConfirmado - subtotalNaoReportado)} confirmados + {fmtMoney(subtotalPendente)} pending
