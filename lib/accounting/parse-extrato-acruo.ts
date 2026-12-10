@@ -330,34 +330,66 @@ export async function parseValoresMercadoDePdf(
   const entradas: EntradaMercadoExtrato[] = [];
   for (const isinAlvo of isinsAlvo) {
     for (let k = 0; k < linhas.length; k++) {
+      // Formato Itaú: o ISIN vem numa linha própria ("ISIN: XXXX"), separada do nome do papel
+      // e do bloco de valores.
       const m = RE_ISIN.exec(linhas[k]);
-      if (!m || m[1] !== isinAlvo) continue;
-
-      let nome: string | null = null;
-      for (let j = k - 1; j >= Math.max(0, k - 5); j--) {
-        if (linhas[j] !== "") {
-          nome = linhas[j];
-          break;
+      if (m && m[1] === isinAlvo) {
+        let nome: string | null = null;
+        for (let j = k - 1; j >= Math.max(0, k - 5); j--) {
+          if (linhas[j] !== "") {
+            nome = linhas[j];
+            break;
+          }
         }
+
+        let valorMercado: number | null = null;
+        for (let i = k + 1; i <= Math.min(linhas.length - 1, k + 15); i++) {
+          if (RE_ACCRUED_ROW.test(linhas[i]) || RE_ALT_EQUITY_ROW.test(linhas[i])) {
+            const candidato = linhas[i - 3];
+            if (candidato && RE_MONEY.test(candidato)) {
+              valorMercado = parseValor(candidato);
+            }
+            break;
+          }
+        }
+
+        if (nome && valorMercado != null) {
+          entradas.push({ isin: isinAlvo, nome, valorMercado });
+          break; // achou uma ocorrência válida deste ISIN — não precisa continuar procurando
+        }
+        // essa ocorrência do ISIN não tinha uma âncora reconhecível por perto (ex.: menção num
+        // resumo de portfólio, sem o bloco de detalhe) — continua procurando outra ocorrência.
+        continue;
       }
+
+      // Formato Pershing (extratos Bradesco Bank International / conta "3GM-..."): o ISIN vem
+      // embutido na própria linha do nome do papel ("...ISIN#XXXX"), sem linha própria — é o
+      // caso dos ETFs/fundos em "Exchange-Traded Products", que não têm juros acruados e por
+      // isso nunca passam pelo parser de acruo (parseEntradasPershing) acima, que só cobre a
+      // seção "FIXED INCOME/DEBT SECURITIES".
+      const mInline = RE_ISIN_INLINE.exec(linhas[k]);
+      if (!mInline || mInline[1] !== isinAlvo) continue;
+
+      const nome = linhas[k].replace(RE_ISIN_INLINE, "").trim() || linhas[k];
 
       let valorMercado: number | null = null;
-      for (let i = k + 1; i <= Math.min(linhas.length - 1, k + 15); i++) {
-        if (RE_ACCRUED_ROW.test(linhas[i]) || RE_ALT_EQUITY_ROW.test(linhas[i])) {
-          const candidato = linhas[i - 3];
-          if (candidato && RE_MONEY.test(candidato)) {
-            valorMercado = parseValor(candidato);
-          }
+      for (let i = k + 1; i <= Math.min(linhas.length - 1, k + 10); i++) {
+        const full = RE_PERSHING_ROW_FULL.exec(linhas[i]);
+        const curto = RE_PERSHING_ROW_SHORT.exec(linhas[i]);
+        const row = full ?? curto;
+        if (row) {
+          // Nas duas variantes da linha Pershing, o valor de mercado (market value) é o 6º
+          // grupo capturado — vem direto na própria linha, sem precisar da heurística de
+          // "3 linhas antes" usada no formato Itaú.
+          valorMercado = parseValor(row[6]);
           break;
         }
       }
 
-      if (nome && valorMercado != null) {
+      if (valorMercado != null) {
         entradas.push({ isin: isinAlvo, nome, valorMercado });
-        break; // achou uma ocorrência válida deste ISIN — não precisa continuar procurando
+        break;
       }
-      // essa ocorrência do ISIN não tinha uma âncora reconhecível por perto (ex.: menção num
-      // resumo de portfólio, sem o bloco de detalhe) — continua procurando outra ocorrência.
     }
   }
 
